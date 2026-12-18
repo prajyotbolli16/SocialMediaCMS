@@ -5,7 +5,7 @@ AI-powered social media content management system for Android and iOS, based on 
 ## Overview
 
 Social Media CMS gives content creators one mobile workspace for drafting posts, generating captions and hashtags, uploading media, selecting social accounts, publishing or scheduling content, and reviewing results.
-
+okokko
 The core flow is:
 
 1. Register or sign in.
