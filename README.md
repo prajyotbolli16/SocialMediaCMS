@@ -45,7 +45,7 @@ Real OAuth publishing is added later, one platform at a time, after confirming t
 
 | Area | Technology |
 | --- | --- |
-| Mobile app | React Native, Expo, TypeScript |
+| Mobile app | React Native, Expo SDK 58, TypeScript |
 | Navigation | Expo Router |
 | Mobile API state | Axios/fetch and TanStack Query |
 | Backend | Node.js, Express.js, TypeScript |
@@ -168,17 +168,15 @@ Responses should use consistent JSON shapes and meaningful HTTP status codes. Ne
 
 ## Development setup
 
-The repository is scaffolded but its application dependencies and implementation have not yet been added.
+The mobile app includes frontend-only login and registration screens. Authentication requests and the backend application are not implemented yet.
 
-General setup sequence:
+To run the mobile app:
 
-1. Create the Expo TypeScript app under `mobile/`.
-2. Create the Express TypeScript API under `server/`.
-3. Copy `server/.env.example` to `server/.env` and configure local services.
-4. Provision MongoDB Atlas and Redis development instances.
-5. Configure Cloudinary and the selected AI provider.
-6. Start the API and worker as separate processes.
-7. Run the Expo app on an emulator or physical device.
+1. Change to `mobile/` and run `npm install`.
+2. Run `npm start` and open the app in Expo Go or an emulator.
+3. Set `EXPO_PUBLIC_API_URL` when connecting the reusable mobile API client to a backend.
+
+Backend setup is still pending: create the Express TypeScript API under `server/`, copy `server/.env.example` to `server/.env`, and configure the required local services. Provision MongoDB Atlas and Redis, configure Cloudinary and the selected AI provider, then run the API and worker as separate processes.
 
 Do not commit `.env`, API keys, OAuth secrets, private certificates or real user data.
 

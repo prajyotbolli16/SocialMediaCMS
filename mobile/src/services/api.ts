@@ -1,1 +1,52 @@
-// Mobile API client implementation will be added during the foundation phase.
+const configuredBaseUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+const apiBaseUrl = configuredBaseUrl?.replace(/\/+$/, "");
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly payload: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+type ApiRequestOptions = Omit<RequestInit, "headers"> & {
+  headers?: Record<string, string>;
+};
+
+export async function apiRequest(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<unknown> {
+  if (!apiBaseUrl) {
+    throw new Error("Set EXPO_PUBLIC_API_URL before making API requests.");
+  }
+
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    ...options,
+    headers: {
+      Accept: "application/json",
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+
+  const payload: unknown =
+    response.status === 204 ? null : await response.json();
+
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" &&
+      payload !== null &&
+      "message" in payload &&
+      typeof payload.message === "string"
+        ? payload.message
+        : `API request failed with status ${response.status}.`;
+
+    throw new ApiError(message, response.status, payload);
+  }
+
+  return payload;
+}
