@@ -5,15 +5,18 @@ export type DashboardStats = {
   draftPosts: number;
 };
 
-export type DashboardStatsResult = {
+export type DashboardData = {
+  userName: string;
+  avatarUrl: string | null;
   stats: DashboardStats;
-  source: "api" | "preview";
+  posts: DashboardPost[];
+  activity: DashboardActivity[];
 };
 
 export type DashboardPost = {
   id: string;
   title: string;
-  platform: "Instagram" | "LinkedIn" | "TikTok";
+  platform: "Instagram" | "LinkedIn" | "TikTok" | "No account";
   date: string;
   time: string;
   status: "Scheduled" | "Ready";
@@ -24,5 +27,5 @@ export type DashboardActivity = {
   title: string;
   detail: string;
   time: string;
-  kind: "published" | "draft" | "scheduled" | "ai";
+  kind: "published" | "draft" | "scheduled" | "failed" | "ai";
 };

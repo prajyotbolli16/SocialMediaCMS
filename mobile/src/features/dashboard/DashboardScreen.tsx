@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  TriangleAlert,
   WandSparkles,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,16 +34,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import {
-  dashboardPreviewActivity,
-  dashboardPreviewPosts,
-} from "../../data/dashboardPreview";
 import { dashboardTheme as palette, dashboardSpacing } from "../../constants/dashboardTheme";
-import { loadDashboardStats } from "../../services/dashboard";
+import { loadDashboardData } from "../../services/dashboard";
 import type {
   DashboardActivity,
+  DashboardData,
   DashboardPost,
-  DashboardStatsResult,
+  DashboardStats,
 } from "../../types/dashboard";
 
 type IconComponent = typeof Plus;
@@ -77,7 +75,7 @@ const actions: {
 
 const statisticCards: {
   label: string;
-  key: keyof DashboardStatsResult["stats"];
+  key: keyof DashboardStats;
   icon: IconComponent;
 }[] = [
   { label: "Total Posts", key: "totalPosts", icon: FileText },
@@ -85,10 +83,6 @@ const statisticCards: {
   { label: "Scheduled Posts", key: "scheduledPosts", icon: Clock3 },
   { label: "Draft Posts", key: "draftPosts", icon: PenLine },
 ];
-
-function getUserName(): string {
-  return process.env.EXPO_PUBLIC_USER_NAME?.trim() || "Creator";
-}
 
 function getInitials(name: string): string {
   return name
@@ -100,7 +94,12 @@ function getInitials(name: string): string {
 }
 
 function PlatformMark({ platform }: { platform: DashboardPost["platform"] }) {
-  const Icon = platform === "Instagram" ? Camera : BriefcaseBusiness;
+  const Icon =
+    platform === "Instagram"
+      ? Camera
+      : platform === "TikTok"
+        ? Sparkles
+        : BriefcaseBusiness;
   return (
     <View style={styles.platformMark}>
       <Icon color={palette.charcoal} size={16} />
@@ -234,7 +233,9 @@ function ActivityIcon({ kind }: { kind: DashboardActivity["kind"] }) {
         ? FileText
         : kind === "scheduled"
           ? CalendarDays
-          : Sparkles;
+          : kind === "failed"
+            ? TriangleAlert
+            : Sparkles;
   return (
     <View style={styles.activityIcon}>
       <Icon color={palette.charcoal} size={16} />
@@ -259,8 +260,10 @@ function ActivityRow({ activity }: { activity: DashboardActivity }) {
 
 function BottomNavigation({
   onNavigate,
+  userName,
 }: {
   onNavigate: (destination: string) => void;
+  userName: string;
 }) {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.bottomSafeArea}>
@@ -311,7 +314,7 @@ function BottomNavigation({
           style={styles.navItem}
         >
           <View style={styles.navAvatar}>
-            <Text style={styles.navAvatarText}>{getInitials(getUserName())}</Text>
+            <Text style={styles.navAvatarText}>{getInitials(userName)}</Text>
           </View>
           <Text style={styles.navLabel}>Profile</Text>
         </Pressable>
@@ -323,11 +326,8 @@ function BottomNavigation({
 export default function DashboardScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const userName = getUserName();
-  const firstName = userName.split(/\s+/)[0] || userName;
-  const avatarUrl = process.env.EXPO_PUBLIC_USER_AVATAR_URL?.trim();
   const [query, setQuery] = useState("");
-  const [dashboard, setDashboard] = useState<DashboardStatsResult | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -336,7 +336,7 @@ export default function DashboardScreen() {
   const load = useCallback(async () => {
     setErrorMessage(null);
     try {
-      setDashboard(await loadDashboardStats());
+      setDashboard(await loadDashboardData());
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Could not load dashboard.",
@@ -358,27 +358,45 @@ export default function DashboardScreen() {
 
   const filteredPosts = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) return dashboardPreviewPosts;
-    return dashboardPreviewPosts.filter((post) =>
+    const posts = dashboard?.posts ?? [];
+    if (!normalizedQuery) return posts;
+    return posts.filter((post) =>
       `${post.title} ${post.platform} ${post.status}`
         .toLowerCase()
         .includes(normalizedQuery),
     );
-  }, [query]);
+  }, [dashboard?.posts, query]);
 
   const filteredActivity = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) return dashboardPreviewActivity;
-    return dashboardPreviewActivity.filter((activity) =>
+    const activityItems = dashboard?.activity ?? [];
+    if (!normalizedQuery) return activityItems;
+    return activityItems.filter((activity) =>
       `${activity.title} ${activity.detail}`
         .toLowerCase()
         .includes(normalizedQuery),
     );
-  }, [query]);
+  }, [dashboard?.activity, query]);
 
   const navigate = (destination: string) => {
     if (destination === "dashboard") {
       router.replace("/dashboard");
+      return;
+    }
+    if (destination === "create") {
+      router.push("/create");
+      return;
+    }
+    if (destination === "posts") {
+      router.push("/posts");
+      return;
+    }
+    if (destination === "profile") {
+      router.push("/profile");
+      return;
+    }
+    if (destination === "notifications") {
+      router.push("/notifications");
       return;
     }
     router.push({ pathname: "/[destination]", params: { destination } });
@@ -390,6 +408,9 @@ export default function DashboardScreen() {
   };
 
   const compact = width < 360;
+  const userName = dashboard?.userName ?? "Creator";
+  const firstName = userName.split(/\s+/)[0] || userName;
+  const avatarUrl = dashboard?.avatarUrl;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
@@ -417,11 +438,11 @@ export default function DashboardScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Notifications"
-                onPress={() => navigate("profile")}
+                onPress={() => navigate("notifications")}
                 style={styles.notificationButton}
               >
                 <Bell color={palette.text} size={19} />
-                <View style={styles.notificationDot} />
+                {dashboard?.activity.length ? <View style={styles.notificationDot} /> : null}
               </Pressable>
               <View style={styles.avatar}>
                 {avatarUrl ? (
@@ -501,11 +522,7 @@ export default function DashboardScreen() {
             ) : dashboard ? (
               <>
                 <View style={styles.sourceRow}>
-                  <Text style={styles.sourceLabel}>
-                    {dashboard.source === "preview"
-                      ? "Preview data · connect your API for live stats"
-                      : "Live dashboard stats"}
-                  </Text>
+                  <Text style={styles.sourceLabel}>Your account overview</Text>
                 </View>
                 <View style={styles.statsGrid}>
                   {statisticCards.map((card) => (
@@ -527,9 +544,6 @@ export default function DashboardScreen() {
               action="View all"
               onPress={() => navigate("posts")}
             />
-            <View style={styles.previewLabel}>
-              <Text style={styles.previewLabelText}>SAMPLE CONTENT</Text>
-            </View>
             {filteredPosts.length ? (
               <View>
                 {filteredPosts.map((post) => (
@@ -538,16 +552,13 @@ export default function DashboardScreen() {
               </View>
             ) : (
               <Text style={styles.emptyText}>
-                No upcoming posts match “{query}”.
+                {query ? `No upcoming posts match “${query}”.` : "You have no upcoming scheduled posts."}
               </Text>
             )}
           </View>
 
           <View style={[styles.section, styles.activitySection]}>
             <SectionTitle title="Recent Activity" />
-            <View style={styles.previewLabel}>
-              <Text style={styles.previewLabelText}>SAMPLE CONTENT</Text>
-            </View>
             {filteredActivity.length ? (
               <View style={styles.activityCard}>
                 {filteredActivity.map((activity, index) => (
@@ -561,14 +572,14 @@ export default function DashboardScreen() {
               </View>
             ) : (
               <Text style={styles.emptyText}>
-                No recent activity matches “{query}”.
+                {query ? `No recent activity matches “${query}”.` : "Your recent post activity will appear here."}
               </Text>
             )}
           </View>
 
           <View style={styles.bottomSpace} />
         </ScrollView>
-        <BottomNavigation onNavigate={navigate} />
+        <BottomNavigation onNavigate={navigate} userName={userName} />
       </Animated.View>
     </SafeAreaView>
   );

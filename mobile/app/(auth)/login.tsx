@@ -10,6 +10,7 @@ import { AuthInput } from "../../src/components/AuthInput";
 import { AuthLayout } from "../../src/components/AuthLayout";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { theme } from "../../src/constants/theme";
+import { getSupabaseClient } from "../../src/services/supabase";
 import {
   validateLogin,
   type FormErrors,
@@ -23,6 +24,7 @@ export default function LoginScreen() {
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<FormErrors<LoginFormValues>>({});
   const [feedback, setFeedback] = useState("");
+  const [loading, setLoading] = useState(false);
 
   function updateField(field: keyof LoginFormValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -30,14 +32,26 @@ export default function LoginScreen() {
     setFeedback("");
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const nextErrors = validateLogin(values);
     setErrors(nextErrors);
     setFeedback("");
 
     if (Object.keys(nextErrors).length > 0) return;
 
-    router.replace("/dashboard");
+    setLoading(true);
+    try {
+      const { error } = await getSupabaseClient().auth.signInWithPassword({
+        email: values.email.trim(),
+        password: values.password,
+      });
+      if (error) throw error;
+      router.replace("/dashboard");
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not sign in.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -78,7 +92,7 @@ export default function LoginScreen() {
           <Text style={styles.forgotText}>Forgot Password?</Text>
         </Pressable>
 
-        <PrimaryButton label="Login" loading={false} onPress={handleSubmit} />
+        <PrimaryButton label="Login" loading={loading} onPress={handleSubmit} />
         {feedback ? (
           <Text accessibilityLiveRegion="polite" style={styles.feedback}>
             {feedback}

@@ -1,3 +1,5 @@
+import { getSupabaseClient } from "./supabase";
+
 const configuredBaseUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
 const apiBaseUrl = configuredBaseUrl?.replace(/\/+$/, "");
 
@@ -30,23 +32,36 @@ export async function apiRequest(
       Accept: "application/json",
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
+      Authorization: await getAuthorizationHeader(),
     },
   });
 
-  const payload: unknown =
-    response.status === 204 ? null : await response.json();
+  const payload: unknown = response.status === 204 ? null : await response.json();
 
   if (!response.ok) {
-    const message =
-      typeof payload === "object" &&
-      payload !== null &&
-      "message" in payload &&
-      typeof payload.message === "string"
-        ? payload.message
-        : `API request failed with status ${response.status}.`;
+    const message = getErrorMessage(payload) ?? `API request failed with status ${response.status}.`;
 
     throw new ApiError(message, response.status, payload);
   }
 
   return payload;
+}
+
+function getErrorMessage(payload: unknown) {
+  if (typeof payload !== "object" || payload === null) return undefined;
+  if ("error" in payload && typeof payload.error === "object" && payload.error !== null) {
+    const error = payload.error;
+    if ("message" in error && typeof error.message === "string") return error.message;
+  }
+  if ("message" in payload && typeof payload.message === "string") return payload.message;
+  return undefined;
+}
+
+async function getAuthorizationHeader() {
+  const { data, error } = await getSupabaseClient().auth.getSession();
+  if (error) throw new Error(`Could not read the active session: ${error.message}`);
+  if (!data.session?.access_token) {
+    throw new Error("Sign in before using the Create module.");
+  }
+  return `Bearer ${data.session.access_token}`;
 }

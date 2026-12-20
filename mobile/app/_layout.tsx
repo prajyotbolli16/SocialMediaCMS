@@ -5,7 +5,9 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar barStyle="dark-content" />
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="create" options={{ gestureEnabled: true }} />
+      </Stack>
     </>
   );
 }

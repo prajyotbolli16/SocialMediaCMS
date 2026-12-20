@@ -21,20 +21,10 @@ const destinations: Record<string, { title: string; description: string }> = {
     description:
       "Your scheduling flow will live here. Connect it to the post scheduling API when that feature is ready.",
   },
-  posts: {
-    title: "Your posts",
-    description:
-      "Drafts and published posts will appear here once the posts workflow is connected.",
-  },
   analytics: {
     title: "Analytics",
     description:
       "Your performance reports will appear here when the analytics experience is ready.",
-  },
-  profile: {
-    title: "Your profile",
-    description:
-      "Your account details and connected social channels will appear here.",
   },
 };
 

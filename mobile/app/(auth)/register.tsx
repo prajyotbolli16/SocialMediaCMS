@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { AuthInput } from "../../src/components/AuthInput";
 import { AuthLayout } from "../../src/components/AuthLayout";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { theme } from "../../src/constants/theme";
+import { getSupabaseClient } from "../../src/services/supabase";
 import {
   validateRegister,
   type FormErrors,
@@ -18,6 +20,7 @@ const initialValues: RegisterFormValues = {
 };
 
 export default function RegisterScreen() {
+  const router = useRouter();
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<FormErrors<RegisterFormValues>>({});
   const [loading, setLoading] = useState(false);
@@ -29,7 +32,7 @@ export default function RegisterScreen() {
     setFeedback("");
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const nextErrors = validateRegister(values);
     setErrors(nextErrors);
     setFeedback("");
@@ -37,10 +40,23 @@ export default function RegisterScreen() {
     if (Object.keys(nextErrors).length > 0) return;
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const { data, error } = await getSupabaseClient().auth.signUp({
+        email: values.email.trim(),
+        password: values.password,
+        options: { data: { full_name: values.fullName.trim() } },
+      });
+      if (error) throw error;
+      if (data.session) {
+        router.replace("/dashboard");
+      } else {
+        setFeedback("Check your email to confirm your account, then sign in.");
+      }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not create your account.");
+    } finally {
       setLoading(false);
-      setFeedback("Details validated. Account creation will be available when the API is connected.");
-    }, 450);
+    }
   }
 
   return (

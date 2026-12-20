@@ -8,7 +8,16 @@
     "scheme": "socialmediacms",
     "userInterfaceStyle": "light",
     "plugins": [
-      "expo-router"
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Social Media CMS to select photos and videos for your posts."
+        }
+      ],
+      "expo-secure-store",
+      "expo-video",
+      "@react-native-community/datetimepicker"
     ]
   }
 }
