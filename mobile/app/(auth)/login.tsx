@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRouter } from "expo-router";
 import {
   Pressable,
   StyleSheet,
@@ -18,9 +19,9 @@ import {
 const initialValues: LoginFormValues = { email: "", password: "" };
 
 export default function LoginScreen() {
+  const router = useRouter();
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<FormErrors<LoginFormValues>>({});
-  const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   function updateField(field: keyof LoginFormValues, value: string) {
@@ -36,11 +37,7 @@ export default function LoginScreen() {
 
     if (Object.keys(nextErrors).length > 0) return;
 
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setFeedback("Details validated. Sign-in will be available when the API is connected.");
-    }, 450);
+    router.replace("/dashboard");
   }
 
   return (
@@ -60,7 +57,6 @@ export default function LoginScreen() {
           onChangeText={(value) => updateField("email", value)}
           placeholder="name@example.com"
           textContentType="emailAddress"
-          editable={!loading}
           value={values.email}
         />
         <AuthInput
@@ -70,13 +66,11 @@ export default function LoginScreen() {
           placeholder="Enter your password"
           secure
           textContentType="password"
-          editable={!loading}
           value={values.password}
         />
 
         <Pressable
           accessibilityRole="button"
-          disabled={loading}
           hitSlop={8}
           onPress={() => setFeedback("Password recovery will be available when the API is connected.")}
           style={styles.forgotButton}
@@ -84,7 +78,7 @@ export default function LoginScreen() {
           <Text style={styles.forgotText}>Forgot Password?</Text>
         </Pressable>
 
-        <PrimaryButton label="Login" loading={loading} onPress={handleSubmit} />
+        <PrimaryButton label="Login" loading={false} onPress={handleSubmit} />
         {feedback ? (
           <Text accessibilityLiveRegion="polite" style={styles.feedback}>
             {feedback}
