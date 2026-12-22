@@ -2,8 +2,10 @@ import "dotenv/config";
 
 import { createApp } from "./app.js";
 import { assertRuntimeConfig, config } from "./config/env.js";
+import { getSupabaseRuntimeDiagnostics } from "./services/supabase.js";
 
 assertRuntimeConfig();
+console.info("Supabase runtime diagnostics.", getSupabaseRuntimeDiagnostics());
 
 const server = createApp().listen(config.port, "0.0.0.0", () => {
   console.log(`Social Media CMS API listening on 0.0.0.0:${config.port}.`);

@@ -1,4 +1,4 @@
-export type Platform = "instagram" | "linkedin" | "tiktok";
+export type Platform = "instagram" | "linkedin" | "tiktok" | "youtube";
 
 export type SocialAccount = {
   id: string;
@@ -7,6 +7,8 @@ export type SocialAccount = {
   handle: string;
   display_name: string;
   is_mock: boolean;
+  youtube_channel_id?: string | null;
+  youtube_channel_title?: string | null;
 };
 
 export type UploadedMedia = {
@@ -26,8 +28,14 @@ export type PostMediaLink = {
 };
 
 export type PostTargetLink = {
+  status: string;
   social_account_id: string;
   social_accounts: SocialAccount | null;
+  upload_status?: string;
+  upload_progress?: number;
+  video_url?: string | null;
+  scheduled_publication_at?: string | null;
+  error_message?: string | null;
 };
 
 export type DraftPost = {
@@ -56,6 +64,7 @@ export type CloudinarySignature = {
   timestamp: number;
   public_id: string;
   upload_preset: string;
+  filename_override: string;
   overwrite: boolean;
   unique_filename: boolean;
   signature: string;
@@ -84,6 +93,8 @@ export type ComposerMedia = {
   width: number;
   height: number;
   durationSeconds: number | null;
+  webFile?: Blob;
+  upload_id?: string;
   status: "queued" | "uploading" | "registering" | "uploaded" | "failed";
   progress: number;
   uploaded?: UploadedMedia;

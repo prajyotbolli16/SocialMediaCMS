@@ -16,6 +16,7 @@ import {
   Search,
   Sparkles,
   TriangleAlert,
+  Video,
   WandSparkles,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -99,6 +100,8 @@ function PlatformMark({ platform }: { platform: DashboardPost["platform"] }) {
       ? Camera
       : platform === "TikTok"
         ? Sparkles
+        : platform === "YouTube"
+          ? Video
         : BriefcaseBusiness;
   return (
     <View style={styles.platformMark}>

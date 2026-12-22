@@ -49,16 +49,30 @@ export function validateUploadRequest(mimeType: string, bytes: number) {
   return media;
 }
 
-export function createUploadSignature(userId: string, mimeType: string, bytes: number) {
+export function createUploadSignature(
+  userId: string,
+  mimeType: string,
+  bytes: number,
+  fileName: string,
+  uploadId: string = randomUUID(),
+) {
   const media = validateUploadRequest(mimeType, bytes);
   const timestamp = Math.floor(Date.now() / 1000);
-  const publicId = `users/${userId}/uploads/${randomUUID()}`;
+  const publicId = `users/${userId}/uploads/${uploadId}`;
+  const safeFileName = fileName
+    .trim()
+    .replace(/[\\/\u0000-\u001f\u007f]/g, "_")
+    .slice(0, 255);
+  if (!safeFileName) {
+    throw new HttpError(400, "INVALID_FILE_NAME", "Choose a file with a valid name.");
+  }
   const uploadPreset =
     media.resourceType === "image"
       ? config.cloudinaryImagePreset
       : config.cloudinaryVideoPreset;
   const parameters = {
-    overwrite: "false",
+    filename_override: safeFileName,
+    overwrite: "true",
     public_id: publicId,
     timestamp,
     unique_filename: "false",
@@ -66,13 +80,15 @@ export function createUploadSignature(userId: string, mimeType: string, bytes: n
   };
 
   return {
+    upload_id: uploadId,
     api_key: config.cloudinaryApiKey,
     cloud_name: config.cloudinaryCloudName,
     resource_type: media.resourceType,
     timestamp,
     public_id: publicId,
     upload_preset: uploadPreset,
-    overwrite: false,
+    filename_override: safeFileName,
+    overwrite: true,
     unique_filename: false,
     signature: signatureFor(parameters),
   };

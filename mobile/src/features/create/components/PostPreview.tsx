@@ -1,5 +1,5 @@
 import { VideoView, useVideoPlayer } from "expo-video";
-import { BriefcaseBusiness, Camera, ChevronLeft, ChevronRight, Music2, UserRound } from "lucide-react-native";
+import { BriefcaseBusiness, Camera, ChevronLeft, ChevronRight, Music2, UserRound, Video } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -39,7 +39,14 @@ function PreviewVideo({ uri }: { uri: string }) {
 }
 
 function PlatformIcon({ platform }: { platform: Platform }) {
-  const Icon = platform === "instagram" ? Camera : platform === "linkedin" ? BriefcaseBusiness : Music2;
+  const Icon =
+    platform === "instagram"
+      ? Camera
+      : platform === "linkedin"
+        ? BriefcaseBusiness
+        : platform === "tiktok"
+          ? Music2
+          : Video;
   return <Icon color={palette.charcoal} size={16} />;
 }
 

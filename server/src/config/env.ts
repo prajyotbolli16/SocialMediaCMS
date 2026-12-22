@@ -1,4 +1,7 @@
 const portValue = Number(process.env.PORT ?? 4000);
+const publicBackendUrl = process.env.PUBLIC_BACKEND_URL?.trim().replace(/\/+$/, "") ?? "";
+const configuredGoogleRedirectUri =
+  process.env.GOOGLE_REDIRECT_URI?.trim() || process.env.YOUTUBE_REDIRECT_URI?.trim() || "";
 
 export const config = {
   port: Number.isInteger(portValue) && portValue > 0 ? portValue : 4000,
@@ -6,6 +9,7 @@ export const config = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  publicBackendUrl,
   supabaseUrl: process.env.SUPABASE_URL?.trim() ?? "",
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY?.trim() ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
@@ -14,6 +18,14 @@ export const config = {
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET?.trim() ?? "",
   cloudinaryImagePreset: process.env.CLOUDINARY_IMAGE_UPLOAD_PRESET?.trim() ?? "",
   cloudinaryVideoPreset: process.env.CLOUDINARY_VIDEO_UPLOAD_PRESET?.trim() ?? "",
+  youtubeClientId: process.env.YOUTUBE_CLIENT_ID?.trim() ?? "",
+  youtubeClientSecret: process.env.YOUTUBE_CLIENT_SECRET?.trim() ?? "",
+  youtubeRedirectUri:
+    configuredGoogleRedirectUri ||
+    (publicBackendUrl ? `${publicBackendUrl}/api/youtube/callback` : ""),
+  youtubeAppRedirectUri:
+    process.env.YOUTUBE_APP_REDIRECT_URI?.trim() ?? "socialmediacms://create",
+  youtubeTokenEncryptionKey: process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY?.trim() ?? "",
   aiProvider: process.env.AI_PROVIDER?.trim().toLowerCase() ?? "",
   aiApiKey: process.env.AI_API_KEY?.trim() ?? "",
   aiModel:

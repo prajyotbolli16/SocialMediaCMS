@@ -10,7 +10,7 @@ export const aiRouter = Router();
 const aiRequestSchema = z.object({
   topic: z.string().trim().min(1).max(1000),
   caption: z.string().max(5000).optional().default(""),
-  platform: z.enum(["instagram", "linkedin", "tiktok"]).optional(),
+  platform: z.enum(["instagram", "linkedin", "tiktok", "youtube"]).optional(),
   tone: z.enum(["friendly", "professional", "playful", "inspiring", "concise"]),
 });
 
@@ -107,7 +107,7 @@ aiRouter.post("/caption", async (request, response, next) => {
     const platform = input.platform ?? "instagram";
     const caption = await generateText(
       `Write one original ${input.tone} ${platform} caption about: ${input.topic}. ` +
-        `Keep it within ${platform === "linkedin" ? 3000 : 2200} characters. ` +
+        `Keep it within ${platform === "youtube" ? 5000 : platform === "linkedin" ? 3000 : 2200} characters. ` +
         (input.caption ? `Use this draft as context, not as text to repeat: ${input.caption}` : ""),
     );
     return sendData(response, { caption });

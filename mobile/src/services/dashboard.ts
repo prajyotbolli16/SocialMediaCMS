@@ -36,6 +36,7 @@ function platformLabel(post: DraftPost) {
   if (platform === "instagram") return "Instagram";
   if (platform === "linkedin") return "LinkedIn";
   if (platform === "tiktok") return "TikTok";
+  if (platform === "youtube") return "YouTube";
   return "No account";
 }
 

@@ -1,8 +1,9 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { ArrowLeft, CalendarDays, ChevronRight, Clock3, FileText, Plus } from "lucide-react-native";
+import { ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, Clock3, FileText, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,7 +17,7 @@ import { dashboardSpacing, dashboardTheme as palette } from "../../../constants/
 import { loadPosts } from "../../create/services/create";
 import type { DraftPost } from "../../create/types";
 
-type PostFilter = "draft" | "scheduled";
+type PostFilter = "draft" | "publishing" | "scheduled" | "published" | "failed";
 
 function getPostTitle(post: DraftPost) {
   return post.caption.trim() || "Untitled post";
@@ -84,7 +85,10 @@ export default function PostsScreen() {
     [filter, posts],
   );
   const draftCount = posts.filter((post) => post.status === "draft").length;
+  const publishingCount = posts.filter((post) => post.status === "publishing").length;
   const scheduledCount = posts.filter((post) => post.status === "scheduled").length;
+  const publishedCount = posts.filter((post) => post.status === "published").length;
+  const failedCount = posts.filter((post) => post.status === "failed").length;
 
   const openDraft = (post: DraftPost) => {
     router.push({ pathname: "/create", params: { postId: post.id } });
@@ -115,10 +119,17 @@ export default function PostsScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.filters}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filters}
+      >
         {([
           ["draft", "Drafts", draftCount, FileText],
+          ["publishing", "Publishing", publishingCount, Clock3],
           ["scheduled", "Scheduled", scheduledCount, CalendarDays],
+          ["published", "Published", publishedCount, CheckCircle2],
+          ["failed", "Failed", failedCount, CircleAlert],
         ] as const).map(([key, label, count, Icon]) => (
           <Pressable
             key={key}
@@ -136,7 +147,7 @@ export default function PostsScreen() {
             </Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -170,12 +181,15 @@ export default function PostsScreen() {
           visiblePosts.map((post) => {
             const isDraft = post.status === "draft";
             const platforms = getPlatforms(post);
+            const youtubeTarget = post.post_targets.find(
+              (target) => target.social_accounts?.platform === "youtube",
+            );
             return (
               <Pressable
                 key={post.id}
                 accessibilityRole={isDraft ? "button" : undefined}
                 accessibilityLabel={
-                  isDraft ? `Edit draft ${getPostTitle(post)}` : `Scheduled post ${getPostTitle(post)}`
+                  isDraft ? `Edit draft ${getPostTitle(post)}` : `${post.status} post ${getPostTitle(post)}`
                 }
                 disabled={!isDraft}
                 onPress={() => openDraft(post)}
@@ -193,7 +207,7 @@ export default function PostsScreen() {
                     <Text numberOfLines={2} style={styles.postTitle}>
                       {getPostTitle(post)}
                     </Text>
-                    <Text style={styles.postStatus}>{isDraft ? "Draft" : "Scheduled"}</Text>
+                    <Text style={styles.postStatus}>{post.status}</Text>
                   </View>
                   {isDraft ? <ChevronRight color={palette.muted} size={18} /> : null}
                 </View>
@@ -204,8 +218,28 @@ export default function PostsScreen() {
                 ) : null}
                 {post.status === "scheduled" ? (
                   <Text style={styles.scheduleText}>
-                    {formatSchedule(post.scheduled_at_utc)}
+                    {formatSchedule(
+                      youtubeTarget?.scheduled_publication_at ?? post.scheduled_at_utc,
+                    )}
                   </Text>
+                ) : null}
+                {post.status === "publishing" ? (
+                  <Text style={styles.scheduleText}>
+                    Uploading to YouTube: {youtubeTarget?.upload_progress ?? 0}%
+                  </Text>
+                ) : null}
+                {youtubeTarget?.video_url ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL(youtubeTarget.video_url!)}
+                  >
+                    <Text selectable style={styles.videoLink}>
+                      YouTube video: {youtubeTarget.video_url}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {youtubeTarget?.error_message ? (
+                  <Text style={styles.failureText}>{youtubeTarget.error_message}</Text>
                 ) : null}
                 {platforms.length ? (
                   <Text style={styles.platforms}>{platforms.join(" · ")}</Text>
@@ -223,12 +257,26 @@ export default function PostsScreen() {
               )}
             </View>
             <Text style={styles.emptyTitle}>
-              {filter === "draft" ? "No drafts yet" : "No scheduled posts"}
+              {filter === "draft"
+                ? "No drafts yet"
+                : filter === "scheduled"
+                  ? "No scheduled posts"
+                  : filter === "publishing"
+                    ? "No videos are uploading"
+                  : filter === "published"
+                    ? "No published posts yet"
+                    : "No failed posts"}
             </Text>
             <Text style={styles.stateText}>
               {filter === "draft"
                 ? "Save a post manually to find it here."
-                : "Posts you schedule will appear here."}
+                : filter === "scheduled"
+                  ? "Posts you schedule will appear here."
+                  : filter === "publishing"
+                    ? "Active YouTube uploads will appear here."
+                  : filter === "published"
+                    ? "Published content will appear here."
+                    : "Posts that could not be published will appear here."}
             </Text>
             {filter === "draft" ? (
               <Pressable
@@ -242,9 +290,11 @@ export default function PostsScreen() {
             ) : null}
           </View>
         )}
-        {filter === "scheduled" && visiblePosts.length ? (
+        {filter === "scheduled" && visiblePosts.length && visiblePosts.some((post) =>
+          post.post_targets.every((target) => target.social_accounts?.platform !== "youtube"),
+        ) ? (
           <Text style={styles.deliveryNote}>
-            Scheduled times are saved in UTC. Automatic delivery still requires a publishing worker.
+            Scheduled times are saved in UTC. YouTube videos use native scheduled publication.
           </Text>
         ) : null}
       </ScrollView>
@@ -282,7 +332,8 @@ const styles = StyleSheet.create({
   },
   filterButton: {
     minHeight: 42,
-    flex: 1,
+    minWidth: 96,
+    paddingHorizontal: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -324,6 +375,8 @@ const styles = StyleSheet.create({
   postStatus: { color: palette.secondaryText, fontSize: 10, textTransform: "capitalize" },
   hashtags: { color: palette.secondaryText, fontSize: 11, lineHeight: 16 },
   scheduleText: { color: palette.text, fontSize: 11, fontWeight: "600" },
+  videoLink: { color: "#235E89", fontSize: 10, lineHeight: 15 },
+  failureText: { color: "#8E3F39", fontSize: 10, lineHeight: 15 },
   platforms: { color: palette.secondaryText, fontSize: 10, textTransform: "capitalize" },
   stateCard: {
     alignItems: "center",

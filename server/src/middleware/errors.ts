@@ -40,7 +40,9 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
     return;
   }
 
-  console.error("Unhandled API error.", error);
+  console.error("Unhandled API error.", {
+    name: error instanceof Error ? error.name : "UnknownError",
+  });
   response.status(500).json({
     error: { code: "INTERNAL_ERROR", message: "An unexpected server error occurred." },
   });

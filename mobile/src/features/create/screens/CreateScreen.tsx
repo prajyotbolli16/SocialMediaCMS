@@ -12,6 +12,7 @@ import {
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppState,
   ActivityIndicator,
   Alert,
   Image,
@@ -26,21 +27,28 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Constants, { AppOwnership } from "expo-constants";
 import { File } from "expo-file-system";
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 
 import { dashboardSpacing, dashboardTheme as palette } from "../../../constants/dashboardTheme";
 import { MediaSection } from "../components/MediaSection";
 import { PlatformAccounts } from "../components/PlatformAccounts";
 import { PostPreview } from "../components/PostPreview";
+import { YoutubeOptions } from "../components/YoutubeOptions";
 import {
   completeMediaUpload,
   connectDemoAccounts,
+  disconnectYoutubeAccount,
   generateCaption,
   generateHashtags,
   loadAccounts,
   loadPost,
   publishDraft,
+  publishYoutubePost,
+  requestYoutubeAuthorization,
   requestUploadSignature,
   saveDraft,
   scheduleDraft,
@@ -55,6 +63,13 @@ import type {
   SocialAccount,
 } from "../types";
 import { getCompatibilityWarnings } from "../utils/compatibility";
+import {
+  awaitYoutubeOAuthSession,
+  createYoutubeOAuthCallbackGate,
+  createYoutubeOAuthRedirectUri,
+} from "../services/youtubeOAuth";
+
+WebBrowser.maybeCompleteAuthSession();
 
 const imageLimits = new Set(["image/jpeg", "image/png", "image/webp"]);
 const videoLimits = new Set(["video/mp4", "video/quicktime", "video/webm"]);
@@ -166,6 +181,14 @@ export default function CreateScreen() {
   const loadRequestRef = useRef(0);
   const [addingMedia, setAddingMedia] = useState(false);
   const [connectingAccounts, setConnectingAccounts] = useState(false);
+  const [connectingYoutube, setConnectingYoutube] = useState(false);
+  const [youtubeTitle, setYoutubeTitle] = useState("");
+  const [youtubeDescription, setYoutubeDescription] = useState("");
+  const [youtubeTags, setYoutubeTags] = useState<string[]>([]);
+  const [youtubeCategory, setYoutubeCategory] = useState("22");
+  const [youtubeVisibility, setYoutubeVisibility] = useState<"public" | "private" | "unlisted">("private");
+  const [youtubeMadeForKids, setYoutubeMadeForKids] = useState(false);
+  const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null);
   const [aiTask, setAiTask] = useState<"caption" | "hashtags" | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -176,11 +199,15 @@ export default function CreateScreen() {
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const mountedRef = useRef(true);
+  const accountsRefreshRef = useRef<Promise<SocialAccount[]> | null>(null);
+  const youtubeOAuthActiveRef = useRef(false);
+  const appWasInactiveRef = useRef(false);
 
   const selectedAccounts = useMemo(
     () => accounts.filter((account) => selectedAccountIds.includes(account.id)),
     [accounts, selectedAccountIds],
   );
+  const selectedYoutubeAccounts = selectedAccounts.filter((account) => account.platform === "youtube");
   const warnings = useMemo(
     () =>
       selectedAccounts.flatMap((account) =>
@@ -198,11 +225,34 @@ export default function CreateScreen() {
     setLoadError(null);
   }, []);
 
+  const refreshAccounts = useCallback(() => {
+    let request = accountsRefreshRef.current;
+    if (!request) {
+      request = loadAccounts();
+      accountsRefreshRef.current = request;
+      const clearRequest = () => {
+        if (accountsRefreshRef.current === request) accountsRefreshRef.current = null;
+      };
+      void request.then(clearRequest, clearRequest);
+    }
+    return request.then((loadedAccounts) => {
+      if (mountedRef.current) setAccounts(loadedAccounts);
+      return loadedAccounts;
+    });
+  }, []);
+
   const applyDraft = useCallback((post: DraftPost) => {
     draftIdRef.current = post.id;
     setCaption(post.caption);
     setHashtags(post.hashtags);
     setMedia(toComposerMedia(post));
+    setYoutubeTitle("");
+    setYoutubeDescription("");
+    setYoutubeTags([]);
+    setYoutubeCategory("22");
+    setYoutubeVisibility("private");
+    setYoutubeMadeForKids(false);
+    setYoutubeProgress(null);
     const accountIds = post.post_targets.map((target) => target.social_account_id);
     setSelectedAccountIds(accountIds);
     const firstPlatform = post.post_targets[0]?.social_accounts?.platform;
@@ -220,6 +270,12 @@ export default function CreateScreen() {
       setHashtags([]);
       setMedia([]);
       setSelectedAccountIds([]);
+      setYoutubeTitle("");
+      setYoutubeDescription("");
+      setYoutubeTags([]);
+      setYoutubeCategory("22");
+      setYoutubeVisibility("private");
+      setYoutubeMadeForKids(false);
       setTopic("");
       setHashtagInput("");
       revisionRef.current = 0;
@@ -271,6 +327,60 @@ export default function CreateScreen() {
       loadRequestRef.current += 1;
     };
   }, [loadWorkspace]);
+
+  const handleYoutubeOAuthResult = useCallback((result: "connected" | "error") => {
+    if (result === "connected") {
+      setLoadError(null);
+      void refreshAccounts()
+        .then(() => {
+          if (mountedRef.current) {
+            Alert.alert("YouTube connected", "Your channel is ready to publish videos.");
+          }
+        })
+        .catch((error: unknown) =>
+          mountedRef.current &&
+          setLoadError(getErrorMessage(error, "The connected channel could not be loaded.")),
+        );
+    } else {
+      setLoadError("YouTube connection was cancelled or could not be completed.");
+    }
+  }, [refreshAccounts]);
+  const youtubeCallbackGate = useMemo(
+    () => createYoutubeOAuthCallbackGate(handleYoutubeOAuthResult),
+    [handleYoutubeOAuthResult],
+  );
+  const handleYoutubeCallback = useCallback(
+    (url: string) => youtubeCallbackGate.handle(url),
+    [youtubeCallbackGate],
+  );
+
+  useEffect(() => {
+    const subscription = Linking.addEventListener("url", ({ url }) => handleYoutubeCallback(url));
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (url) handleYoutubeCallback(url);
+      })
+      .catch(() => setLoadError("The YouTube connection result could not be opened."));
+    return () => subscription.remove();
+  }, [handleYoutubeCallback]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        if (state === "background" || state === "inactive") appWasInactiveRef.current = true;
+        return;
+      }
+      if (!appWasInactiveRef.current) return;
+      appWasInactiveRef.current = false;
+      if (!youtubeOAuthActiveRef.current) return;
+      void refreshAccounts().catch((error: unknown) => {
+        if (mountedRef.current) {
+          setLoadError(getErrorMessage(error, "Connected accounts could not be refreshed."));
+        }
+      });
+    });
+    return () => subscription.remove();
+  }, [refreshAccounts]);
 
   const currentPayload = useCallback(
     () => buildPayload(caption, hashtags, media, selectedAccountIds),
@@ -366,11 +476,16 @@ export default function CreateScreen() {
             mime_type: item.mimeType,
             bytes: item.bytes,
             file_name: item.name,
+            ...(item.upload_id ? { upload_id: item.upload_id } : {}),
           });
+          updateMediaItem(item.id, { upload_id: authorization.upload_id });
           result = await uploadToCloudinary(
-            item.uri,
-            item.name,
-            item.mimeType,
+            {
+              uri: item.uri,
+              fileName: item.name,
+              mimeType: item.mimeType,
+              ...(item.webFile ? { webFile: item.webFile } : {}),
+            },
             authorization,
             (progress) => updateMediaItem(item.id, { progress }),
           );
@@ -385,6 +500,8 @@ export default function CreateScreen() {
           status: "uploaded",
           progress: 100,
           uploaded,
+          webFile: undefined,
+          upload_id: undefined,
           error: undefined,
         });
         markDirty();
@@ -429,7 +546,15 @@ export default function CreateScreen() {
           errors.push(`${asset.fileName ?? "A selected file"} uses an unsupported format.`);
           continue;
         }
-        const bytes = asset.fileSize ?? new File(asset.uri).size;
+        let bytes = 0;
+        try {
+          bytes =
+            NativePlatform.OS === "web"
+              ? asset.file?.size ?? asset.fileSize ?? 0
+              : new File(asset.uri).size;
+        } catch {
+          bytes = Number.NaN;
+        }
         const maxBytes = mediaType === "image" ? maxImageBytes : maxVideoBytes;
         if (!Number.isFinite(bytes) || bytes <= 0 || bytes > maxBytes) {
           errors.push(`${asset.fileName ?? "A selected file"} is too large or its size could not be read.`);
@@ -455,6 +580,7 @@ export default function CreateScreen() {
           durationSeconds,
           status: "queued",
           progress: 0,
+          ...(NativePlatform.OS === "web" && asset.file ? { webFile: asset.file } : {}),
         });
       }
 
@@ -523,6 +649,120 @@ export default function CreateScreen() {
       setLoadError(getErrorMessage(error, "Demo accounts could not be connected."));
     } finally {
       setConnectingAccounts(false);
+    }
+  };
+
+  const connectYoutube = async () => {
+    setConnectingYoutube(true);
+    setLoadError(null);
+    youtubeCallbackGate.reset();
+    youtubeOAuthActiveRef.current = true;
+    try {
+      const defaultRedirectUri = Linking.createURL("create");
+      const redirectUri = createYoutubeOAuthRedirectUri(
+        Constants.appOwnership === AppOwnership.Expo ||
+          Constants.expoGoConfig?.developer === true,
+        defaultRedirectUri,
+        Linking.createURL,
+      );
+      console.log("OAUTH REDIRECT URI:", redirectUri);
+      console.log("OAUTH LINKING DEFAULT URI:", defaultRedirectUri);
+      console.log(
+        "OAUTH APP CONTEXT:",
+        Constants.appOwnership ?? Constants.executionEnvironment,
+      );
+      const authorizationUrl = await requestYoutubeAuthorization(redirectUri);
+      const outcome = await awaitYoutubeOAuthSession(
+        authorizationUrl,
+        redirectUri,
+        WebBrowser.openAuthSessionAsync,
+        handleYoutubeCallback,
+      );
+      if (outcome === "cancelled" && !youtubeCallbackGate.isHandled()) {
+        setLoadError("YouTube connection was cancelled or could not be completed.");
+      } else if (outcome === "dismissed" && !youtubeCallbackGate.isHandled()) {
+        const initialUrl = await Linking.getInitialURL();
+        if (initialUrl) handleYoutubeCallback(initialUrl);
+        try {
+          await refreshAccounts();
+        } catch (error) {
+          setLoadError(getErrorMessage(error, "Connected accounts could not be refreshed."));
+          return;
+        }
+        if (!youtubeCallbackGate.isHandled()) {
+          setLoadError("Browser closed. If your YouTube channel is not listed, try connecting again.");
+        }
+      } else if (outcome === "failed" && !youtubeCallbackGate.isHandled()) {
+        setLoadError("The YouTube browser session ended before returning to the app.");
+      }
+    } catch (error) {
+      setLoadError(getErrorMessage(error, "YouTube authorization could not be started."));
+    } finally {
+      youtubeOAuthActiveRef.current = false;
+      if (mountedRef.current) setConnectingYoutube(false);
+    }
+  };
+
+  const disconnectYoutube = (accountId: string) => {
+    const account = accounts.find((item) => item.id === accountId);
+    if (!account) return;
+    Alert.alert("Disconnect YouTube?", `${account.display_name} will no longer be available for publishing.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Disconnect",
+        style: "destructive",
+        onPress: () => {
+          void disconnectYoutubeAccount(accountId)
+            .then(() => {
+              setAccounts((current) => current.filter((item) => item.id !== accountId));
+              setSelectedAccountIds((current) => current.filter((id) => id !== accountId));
+            })
+            .catch((error: unknown) =>
+              setLoadError(getErrorMessage(error, "The YouTube account could not be disconnected.")),
+            );
+        },
+      },
+    ]);
+  };
+
+  const publishToYoutube = async (postId: string, scheduledAtUtc: string | null) => {
+    if (selectedYoutubeAccounts.length !== 1 || selectedAccounts.length !== 1) {
+      throw new Error("Select exactly one YouTube channel to publish this video.");
+    }
+    const videos = media.filter((item) => item.mediaType === "video" && item.uploaded);
+    if (videos.length !== 1 || media.some((item) => item.mediaType !== "video")) {
+      throw new Error("YouTube publishing requires exactly one uploaded video and no images.");
+    }
+    if (!youtubeTitle.trim()) throw new Error("Enter a title for your YouTube video.");
+    const result = await publishYoutubePost(
+      {
+        post_id: postId,
+        account_id: selectedYoutubeAccounts[0].id,
+        media_id: videos[0].uploaded!.id,
+        title: youtubeTitle.trim(),
+        description: youtubeDescription.trim() || caption,
+        tags: youtubeTags,
+        category_id: youtubeCategory,
+        visibility: youtubeVisibility,
+        made_for_kids: youtubeMadeForKids,
+      },
+      scheduledAtUtc,
+      setYoutubeProgress,
+    );
+    setYoutubeProgress(null);
+    if (result.upload_status === "scheduled") {
+      const publishTime = result.scheduled_publication_at
+        ? new Date(result.scheduled_publication_at).toLocaleString()
+        : "your selected time";
+      Alert.alert("YouTube video scheduled", `Scheduled for ${publishTime}.`, [
+        { text: "Open video", onPress: () => void Linking.openURL(result.video_url) },
+        { text: "Done", onPress: () => router.back() },
+      ]);
+    } else {
+      Alert.alert("YouTube video published", "Your video is live on YouTube.", [
+        { text: "Open video", onPress: () => void Linking.openURL(result.video_url) },
+        { text: "Done", onPress: () => router.back() },
+      ]);
     }
   };
 
@@ -602,18 +842,32 @@ export default function CreateScreen() {
       Alert.alert("Choose a later time", "Scheduled posts must be at least five minutes in the future.");
       return;
     }
+    if (selectedYoutubeAccounts.length && youtubeVisibility !== "public") {
+      Alert.alert(
+        "YouTube scheduled visibility",
+        "YouTube makes natively scheduled videos public at their scheduled time. Choose Public visibility to continue.",
+      );
+      return;
+    }
     setScheduleLoading(true);
     try {
       const id = await saveNow();
       if (!id) throw new Error("The draft could not be saved.");
-      await scheduleDraft(id, scheduleDate.toISOString());
+      if (selectedYoutubeAccounts.length) {
+        await publishToYoutube(id, scheduleDate.toISOString());
+      } else {
+        await scheduleDraft(id, scheduleDate.toISOString());
+      }
       setScheduleOpen(false);
-      Alert.alert(
-        "Schedule saved",
-        `Saved for ${scheduleDate.toLocaleString()}. Automatic delivery needs a publishing worker, which is not configured yet.`,
-        [{ text: "Done", onPress: () => router.back() }],
-      );
+      if (!selectedYoutubeAccounts.length) {
+        Alert.alert(
+          "Schedule saved",
+          `Saved for ${scheduleDate.toLocaleString()}. Automatic delivery needs a publishing worker, which is not configured yet.`,
+          [{ text: "Done", onPress: () => router.back() }],
+        );
+      }
     } catch (error) {
+      setYoutubeProgress(null);
       Alert.alert("Could not schedule post", getErrorMessage(error, "Please try again."));
     } finally {
       setScheduleLoading(false);
@@ -633,10 +887,18 @@ export default function CreateScreen() {
     try {
       const id = await saveNow();
       if (!id) throw new Error("The draft could not be saved.");
-      await publishDraft(id);
-      Alert.alert("Post queued", "Your post was sent to the publishing service.");
+      if (selectedYoutubeAccounts.length) {
+        await publishToYoutube(id, null);
+      } else {
+        await publishDraft(id);
+        Alert.alert("Post queued", "Your post was sent to the publishing service.");
+      }
     } catch (error) {
-      Alert.alert("Publishing unavailable", getErrorMessage(error, "The post could not be published."));
+      setYoutubeProgress(null);
+      Alert.alert(
+        selectedYoutubeAccounts.length ? "YouTube publishing failed" : "Publishing unavailable",
+        getErrorMessage(error, "The post could not be published."),
+      );
     } finally {
       setActionLoading(false);
     }
@@ -748,7 +1010,8 @@ export default function CreateScreen() {
               style={styles.captionInput}
             />
             <Text style={styles.counter}>
-              {caption.length.toLocaleString()} / {activePlatform === "linkedin" ? "3,000" : "2,200"}
+              {caption.length.toLocaleString()} /{" "}
+              {activePlatform === "linkedin" ? "3,000" : activePlatform === "youtube" ? "5,000" : "2,200"}
             </Text>
 
             <Text style={styles.fieldLabel}>Post idea for AI</Text>
@@ -862,11 +1125,36 @@ export default function CreateScreen() {
             accounts={accounts}
             selectedIds={selectedAccountIds}
             connecting={connectingAccounts}
+            youtubeConnecting={connectingYoutube}
             disabled={actionLoading}
             onToggle={toggleAccount}
             onConnectDemo={() => void connectAccounts()}
+            onConnectYoutube={() => void connectYoutube()}
+            onDisconnectYoutube={disconnectYoutube}
           />
 
+          {selectedYoutubeAccounts.length ? (
+            <YoutubeOptions
+              title={youtubeTitle}
+              description={youtubeDescription}
+              tags={youtubeTags}
+              categoryId={youtubeCategory}
+              visibility={youtubeVisibility}
+              madeForKids={youtubeMadeForKids}
+              disabled={actionLoading}
+              onTitleChange={setYoutubeTitle}
+              onDescriptionChange={setYoutubeDescription}
+              onTagsChange={setYoutubeTags}
+              onCategoryChange={setYoutubeCategory}
+              onVisibilityChange={setYoutubeVisibility}
+              onMadeForKidsChange={setYoutubeMadeForKids}
+            />
+          ) : null}
+          {youtubeProgress !== null ? (
+            <Text style={styles.deliveryNote}>
+              Uploading to YouTube: {youtubeProgress}% — keep the app open until publishing finishes.
+            </Text>
+          ) : null}
           {warnings.length ? (
             <View style={styles.warningCard}>
               <Text style={styles.warningTitle}>Check platform compatibility</Text>
@@ -930,7 +1218,9 @@ export default function CreateScreen() {
             </Pressable>
           </View>
           <Text style={styles.deliveryNote}>
-            Publishing is disabled until a social platform connector is configured.
+            {selectedYoutubeAccounts.length
+              ? "YouTube videos are uploaded securely from your Cloudinary media library."
+              : "Publishing is disabled until a social platform connector is configured."}
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

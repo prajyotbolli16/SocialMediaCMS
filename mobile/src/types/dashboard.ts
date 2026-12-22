@@ -16,7 +16,7 @@ export type DashboardData = {
 export type DashboardPost = {
   id: string;
   title: string;
-  platform: "Instagram" | "LinkedIn" | "TikTok" | "No account";
+  platform: "Instagram" | "LinkedIn" | "TikTok" | "YouTube" | "No account";
   date: string;
   time: string;
   status: "Scheduled" | "Ready";

@@ -26,15 +26,26 @@ export async function apiRequest(
     throw new Error("Set EXPO_PUBLIC_API_URL before making API requests.");
   }
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    headers: {
-      Accept: "application/json",
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-      Authorization: await getAuthorizationHeader(),
-    },
-  });
+  const authorization = await getAuthorizationHeader();
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+        Authorization: authorization,
+      },
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(
+        "Could not reach the API. On a physical phone, set EXPO_PUBLIC_API_URL to your laptop's LAN IPv4 address, not localhost.",
+      );
+    }
+    throw error;
+  }
 
   const payload: unknown = response.status === 204 ? null : await response.json();
 

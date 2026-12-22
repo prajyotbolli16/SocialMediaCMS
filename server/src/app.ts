@@ -1,4 +1,5 @@
 import cors from "cors";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import helmet from "helmet";
 
@@ -11,6 +12,7 @@ import { aiRouter } from "./routes/ai.js";
 import { analyticsRouter } from "./routes/analytics.js";
 import { mediaRouter } from "./routes/media.js";
 import { postsRouter } from "./routes/posts.js";
+import { youtubeCallbackRouter, youtubeRouter } from "./routes/youtube.js";
 import { HttpError } from "./utils/errors.js";
 
 export function createApp() {
@@ -18,6 +20,21 @@ export function createApp() {
 
   app.disable("x-powered-by");
   app.use(helmet());
+  app.use((request, response, next) => {
+    const requestId = randomUUID();
+    const startedAt = Date.now();
+    response.setHeader("x-request-id", requestId);
+    response.once("finish", () => {
+      console.info("API request completed.", {
+        request_id: requestId,
+        method: request.method,
+        route: request.baseUrl + (request.route?.path ?? "[unmatched]"),
+        status: response.statusCode,
+        duration_ms: Date.now() - startedAt,
+      });
+    });
+    next();
+  });
   app.use(
     cors({
       origin(origin, callback) {
@@ -35,12 +52,14 @@ export function createApp() {
     response.json({ data: { status: "ok" } });
   });
 
+  app.use("/api/youtube", createRateLimiter(10, 60_000), youtubeCallbackRouter);
   app.use("/api", authenticate);
   app.use("/api/ai", createRateLimiter(20, 60_000), aiRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/media", createRateLimiter(30, 60_000), mediaRouter);
   app.use("/api/accounts", accountsRouter);
   app.use("/api/posts", postsRouter);
+  app.use("/api/youtube", createRateLimiter(90, 60_000), youtubeRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

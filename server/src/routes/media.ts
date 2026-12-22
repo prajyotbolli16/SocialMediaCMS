@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 
@@ -20,6 +19,7 @@ const signatureSchema = z.object({
   mime_type: z.string().min(1).max(100),
   bytes: z.number().int().positive(),
   file_name: z.string().trim().min(1).max(255),
+  upload_id: z.string().uuid().optional(),
 });
 
 const uploadResultSchema = z.object({
@@ -35,17 +35,35 @@ const uploadResultSchema = z.object({
   signature: z.string().regex(/^[a-f0-9]{40,128}$/i),
 });
 
-mediaRouter.post("/upload-signature", (request, response, next) => {
+mediaRouter.post("/upload-signature", async (request, response, next) => {
   try {
     const input = signatureSchema.parse(request.body);
-    const { user } = requestUser(request);
+    const { user, supabase } = requestUser(request);
     validateUploadRequest(input.mime_type, input.bytes);
+    if (input.upload_id) {
+      const { data: existing, error } = await supabase
+        .from("media")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("cloudinary_public_id", `users/${user.id}/uploads/${input.upload_id}`)
+        .maybeSingle();
+      if (error) {
+        console.error("Could not verify upload retry identity.", error.message);
+        throw new HttpError(500, "UPLOAD_SIGNATURE_FAILED", "Media upload could not be authorized.");
+      }
+      if (existing) {
+        throw new HttpError(409, "MEDIA_ALREADY_REGISTERED", "This media upload has already been registered.");
+      }
+    }
     return sendData(
       response,
-      {
-        upload_id: randomUUID(),
-        ...createUploadSignature(user.id, input.mime_type, input.bytes),
-      },
+      createUploadSignature(
+        user.id,
+        input.mime_type,
+        input.bytes,
+        input.file_name,
+        input.upload_id,
+      ),
     );
   } catch (error) {
     next(error);
@@ -68,35 +86,96 @@ mediaRouter.post("/complete", async (request, response, next) => {
       input.requested_bytes,
       input.result,
     );
+    console.info("Cloudinary upload verified for media registration.", {
+      user_id: user.id,
+      cloudinary_public_id: metadata.public_id,
+      resource_type: metadata.resource_type,
+    });
     const adminSupabase = createAdminSupabaseClient();
-    const { data, error } = await adminSupabase
+    const insertPayload = {
+      user_id: user.id,
+      cloudinary_public_id: metadata.public_id,
+      secure_url: metadata.secure_url,
+      resource_type: metadata.resource_type,
+      format: metadata.format,
+      bytes: metadata.bytes,
+      width: metadata.width,
+      height: metadata.height,
+      duration_seconds: metadata.duration_seconds,
+    };
+    console.info("Registering media in Supabase.", {
+      user_id: user.id,
+      cloudinary_public_id: metadata.public_id,
+      resource_type: metadata.resource_type,
+    });
+    const { error } = await adminSupabase
       .from("media")
-      .insert({ user_id: user.id, ...metadata })
-      .select("*")
-      .single();
+      .insert(insertPayload);
 
-    if (error?.code === "23505") {
-      const { data: existing, error: lookupError } = await adminSupabase
+    const readOwnedMedia = () =>
+      supabase
         .from("media")
         .select("*")
-        .eq("cloudinary_public_id", metadata.public_id)
+        .eq("cloudinary_public_id", insertPayload.cloudinary_public_id)
         .eq("user_id", user.id)
         .maybeSingle();
+
+    if (error?.code === "23505") {
+      const { data: existing, error: lookupError } = await readOwnedMedia();
       if (lookupError) {
-        console.error("Could not verify existing media registration.", lookupError.message);
+        console.error("Could not verify existing media registration.", {
+          user_id: user.id,
+          cloudinary_public_id: insertPayload.cloudinary_public_id,
+          error_code: lookupError.code,
+          error_message: lookupError.message,
+        });
         throw new HttpError(500, "MEDIA_REGISTER_FAILED", "Media could not be registered.");
       }
-      if (existing && !existing.deleting) return sendData(response, existing);
+      if (existing && !existing.deleting) {
+        console.info("Media registration retry returned the existing row.", {
+          user_id: user.id,
+          media_id: existing.id,
+          cloudinary_public_id: insertPayload.cloudinary_public_id,
+        });
+        return sendData(response, existing);
+      }
       if (existing?.deleting) {
         throw new HttpError(409, "MEDIA_DELETE_IN_PROGRESS", "This media is being deleted.");
       }
       throw new HttpError(409, "MEDIA_ALREADY_REGISTERED", "This upload is already registered.");
     }
-    if (error || !data) {
-      console.error("Could not register media.", error?.message ?? "No media row was returned.");
+    if (error) {
+      console.error("Could not register media.", {
+        user_id: user.id,
+        cloudinary_public_id: insertPayload.cloudinary_public_id,
+        error_code: error.code,
+        error_message: error.message,
+      });
       throw new HttpError(500, "MEDIA_REGISTER_FAILED", "Media could not be registered.");
     }
 
+    console.info("Media inserted in Supabase.", {
+      user_id: user.id,
+      cloudinary_public_id: insertPayload.cloudinary_public_id,
+      resource_type: insertPayload.resource_type,
+    });
+    const { data, error: readError } = await readOwnedMedia();
+    if (readError || !data) {
+      console.error("Media was inserted but could not be read back for its owner.", {
+        user_id: user.id,
+        cloudinary_public_id: insertPayload.cloudinary_public_id,
+        error_code: readError?.code ?? null,
+        error_message: readError?.message ?? "No owned media row was returned.",
+      });
+      throw new HttpError(500, "MEDIA_REGISTER_FAILED", "Media could not be registered.");
+    }
+
+    console.info("Media registered in Supabase.", {
+      user_id: user.id,
+      media_id: data.id,
+      cloudinary_public_id: insertPayload.cloudinary_public_id,
+      resource_type: insertPayload.resource_type,
+    });
     return sendData(response, data, 201);
   } catch (error) {
     next(error);

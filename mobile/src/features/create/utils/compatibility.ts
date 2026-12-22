@@ -7,6 +7,7 @@ const platformRules: Record<
   instagram: { captionLimit: 2200, mediaLimit: 10, imagesAllowed: true },
   linkedin: { captionLimit: 3000, mediaLimit: 9, imagesAllowed: true },
   tiktok: { captionLimit: 2200, mediaLimit: 1, imagesAllowed: false },
+  youtube: { captionLimit: 5000, mediaLimit: 1, imagesAllowed: false },
 };
 
 export function getCompatibilityWarnings(

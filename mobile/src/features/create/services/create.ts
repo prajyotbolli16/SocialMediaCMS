@@ -1,5 +1,3 @@
-import { File } from "expo-file-system";
-
 import { apiRequest } from "../../../services/api";
 import type {
   CloudinarySignature,
@@ -50,7 +48,12 @@ function isPostStatus(value: string): value is DraftPost["status"] {
 function parseAccount(value: unknown): SocialAccount {
   if (!isRecord(value)) throw new Error("The API returned an invalid social account.");
   const platform = readString(value, "platform");
-  if (platform !== "instagram" && platform !== "linkedin" && platform !== "tiktok") {
+  if (
+    platform !== "instagram" &&
+    platform !== "linkedin" &&
+    platform !== "tiktok" &&
+    platform !== "youtube"
+  ) {
     throw new Error("The API returned an unsupported social platform.");
   }
   if (typeof value.is_mock !== "boolean") {
@@ -63,6 +66,12 @@ function parseAccount(value: unknown): SocialAccount {
     handle: readString(value, "handle"),
     display_name: readString(value, "display_name"),
     is_mock: value.is_mock,
+    ...(typeof value.youtube_channel_id === "string" || value.youtube_channel_id === null
+      ? { youtube_channel_id: value.youtube_channel_id }
+      : {}),
+    ...(typeof value.youtube_channel_title === "string" || value.youtube_channel_title === null
+      ? { youtube_channel_title: value.youtube_channel_title }
+      : {}),
   };
 }
 
@@ -109,8 +118,20 @@ function parsePost(value: unknown): DraftPost {
       ? link.social_accounts[0] ?? null
       : link.social_accounts;
     return {
+      status: readString(link, "status"),
       social_account_id: readString(link, "social_account_id"),
       social_accounts: accountValue === null ? null : parseAccount(accountValue),
+      ...(typeof link.upload_status === "string" ? { upload_status: link.upload_status } : {}),
+      ...(typeof link.upload_progress === "number" ? { upload_progress: link.upload_progress } : {}),
+      ...(typeof link.video_url === "string" || link.video_url === null
+        ? { video_url: link.video_url }
+        : {}),
+      ...(typeof link.scheduled_publication_at === "string" || link.scheduled_publication_at === null
+        ? { scheduled_publication_at: link.scheduled_publication_at }
+        : {}),
+      ...(typeof link.error_message === "string" || link.error_message === null
+        ? { error_message: link.error_message }
+        : {}),
     };
   });
 
@@ -201,6 +222,7 @@ export async function requestUploadSignature(input: {
   mime_type: string;
   bytes: number;
   file_name: string;
+  upload_id?: string;
 }) {
   const value = readData(
     await apiRequest("/api/media/upload-signature", {
@@ -221,98 +243,14 @@ export async function requestUploadSignature(input: {
     timestamp: readNumber(value, "timestamp"),
     public_id: readString(value, "public_id"),
     upload_preset: readString(value, "upload_preset"),
+    filename_override: readString(value, "filename_override"),
     overwrite: value.overwrite === true,
     unique_filename: value.unique_filename === true,
     signature: readString(value, "signature"),
   } satisfies CloudinarySignature;
 }
 
-export function uploadToCloudinary(
-  uri: string,
-  fileName: string,
-  mimeType: string,
-  authorization: CloudinarySignature,
-  onProgress: (progress: number) => void,
-) {
-  return new Promise<CloudinaryUploadResult>((resolve, reject) => {
-    const form = new FormData();
-    form.append("file", new File(uri), fileName);
-    form.append("api_key", authorization.api_key);
-    form.append("timestamp", String(authorization.timestamp));
-    form.append("public_id", authorization.public_id);
-    form.append("upload_preset", authorization.upload_preset);
-    form.append("overwrite", String(authorization.overwrite));
-    form.append("unique_filename", String(authorization.unique_filename));
-    form.append("signature", authorization.signature);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open(
-      "POST",
-      `https://api.cloudinary.com/v1_1/${encodeURIComponent(authorization.cloud_name)}/${authorization.resource_type}/upload`,
-    );
-    xhr.timeout = 120_000;
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) {
-        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Upload interrupted. Check your connection and retry."));
-    xhr.ontimeout = () => reject(new Error("Upload timed out. Check your connection and retry."));
-    xhr.onabort = () => reject(new Error("Upload was cancelled."));
-    xhr.onload = () => {
-      let payload: unknown;
-      try {
-        payload = JSON.parse(xhr.responseText);
-      } catch {
-        reject(new Error("Cloudinary returned an unreadable upload response."));
-        return;
-      }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        const message =
-          isRecord(payload) &&
-          isRecord(payload.error) &&
-          typeof payload.error.message === "string"
-            ? payload.error.message
-            : "Cloudinary could not upload this file.";
-        reject(new Error(message));
-        return;
-      }
-      if (
-        !isRecord(payload) ||
-        typeof payload.public_id !== "string" ||
-        typeof payload.resource_type !== "string" ||
-        typeof payload.secure_url !== "string" ||
-        typeof payload.format !== "string" ||
-        typeof payload.bytes !== "number" ||
-        typeof payload.width !== "number" ||
-        typeof payload.height !== "number" ||
-        typeof payload.version !== "number" ||
-        typeof payload.signature !== "string"
-      ) {
-        reject(new Error("Cloudinary returned incomplete media information."));
-        return;
-      }
-      if (payload.resource_type !== "image" && payload.resource_type !== "video") {
-        reject(new Error("Cloudinary returned an unsupported media type."));
-        return;
-      }
-      onProgress(100);
-      resolve({
-        public_id: payload.public_id,
-        resource_type: payload.resource_type,
-        secure_url: payload.secure_url,
-        format: payload.format,
-        bytes: payload.bytes,
-        width: payload.width,
-        height: payload.height,
-        ...(typeof payload.duration === "number" ? { duration: payload.duration } : {}),
-        version: payload.version,
-        signature: payload.signature,
-      });
-    };
-    xhr.send(form);
-  });
-}
+export { uploadToCloudinary } from "./cloudinaryUpload";
 
 export async function completeMediaUpload(
   mimeType: string,
@@ -341,6 +279,77 @@ export async function scheduleDraft(id: string, scheduledAtUtc: string) {
 
 export async function publishDraft(id: string) {
   return apiRequest(`/api/posts/${id}/publish`, { method: "POST" });
+}
+
+export async function requestYoutubeAuthorization(appRedirectUri: string) {
+  const value = readData(
+    await apiRequest(
+      `/api/youtube/connect?app_redirect_uri=${encodeURIComponent(appRedirectUri)}`,
+    ),
+  );
+  if (!isRecord(value)) throw new Error("The API returned an invalid YouTube authorization URL.");
+  return readString(value, "authorization_url");
+}
+
+export async function disconnectYoutubeAccount(id: string) {
+  await apiRequest(`/api/youtube/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export type YoutubePublishInput = {
+  post_id: string;
+  account_id: string;
+  media_id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  category_id: string;
+  visibility: "public" | "private" | "unlisted";
+  made_for_kids: boolean;
+};
+
+export async function publishYoutubePost(
+  input: YoutubePublishInput,
+  scheduledAtUtc: string | null,
+  onProgress: (progress: number) => void,
+) {
+  const path = scheduledAtUtc ? "/api/youtube/schedule" : "/api/youtube/upload";
+  await apiRequest(path, {
+    method: "POST",
+    body: JSON.stringify({
+      ...input,
+      ...(scheduledAtUtc ? { scheduled_at_utc: scheduledAtUtc } : {}),
+    }),
+  });
+  for (let attempt = 0; attempt < 900; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const status = readData(
+      await apiRequest(
+        `/api/youtube/videos/${encodeURIComponent(input.post_id)}?account_id=${encodeURIComponent(input.account_id)}`,
+      ),
+    );
+    if (!isRecord(status)) throw new Error("The API returned an invalid YouTube publishing status.");
+    const uploadStatus = readString(status, "upload_status");
+    const progress = readNumber(status, "upload_progress");
+    onProgress(progress);
+    if (uploadStatus === "failed") {
+      const error = status.error_message;
+      throw new Error(typeof error === "string" ? error : "YouTube publishing failed.");
+    }
+    if (uploadStatus === "published" || uploadStatus === "scheduled") {
+      return {
+        upload_status: uploadStatus,
+        video_url: readString(status, "video_url"),
+        scheduled_publication_at:
+          typeof status.scheduled_publication_at === "string"
+            ? status.scheduled_publication_at
+            : null,
+      };
+    }
+    if (uploadStatus !== "processing" && uploadStatus !== "pending" && uploadStatus !== "uploaded") {
+      throw new Error("The API returned an unsupported YouTube publishing status.");
+    }
+  }
+  throw new Error("YouTube is still processing this video. Check the post status before retrying.");
 }
 
 export async function deleteDraft(id: string) {

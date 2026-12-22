@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, Camera, Check, Music2, Plus } from "lucide-react-native";
+import { BriefcaseBusiness, Camera, Check, Music2, Plus, Video } from "lucide-react-native";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { dashboardTheme as palette } from "../../../constants/dashboardTheme";
@@ -8,13 +8,23 @@ type Props = {
   accounts: SocialAccount[];
   selectedIds: string[];
   connecting: boolean;
+  youtubeConnecting: boolean;
   disabled?: boolean;
   onToggle: (id: string) => void;
   onConnectDemo: () => void;
+  onConnectYoutube: () => void;
+  onDisconnectYoutube: (id: string) => void;
 };
 
 function PlatformIcon({ platform }: { platform: Platform }) {
-  const Icon = platform === "instagram" ? Camera : platform === "linkedin" ? BriefcaseBusiness : Music2;
+  const Icon =
+    platform === "instagram"
+      ? Camera
+      : platform === "linkedin"
+        ? BriefcaseBusiness
+        : platform === "tiktok"
+          ? Music2
+          : Video;
   return <Icon color={palette.charcoal} size={18} />;
 }
 
@@ -22,40 +32,60 @@ export function PlatformAccounts({
   accounts,
   selectedIds,
   connecting,
+  youtubeConnecting,
   disabled,
   onToggle,
   onConnectDemo,
+  onConnectYoutube,
+  onDisconnectYoutube,
 }: Props) {
   return (
     <View style={styles.section}>
       <View style={styles.heading}>
         <View>
-          <Text style={styles.title}>Share to</Text>
-          <Text style={styles.subtitle}>Choose one or more connected accounts</Text>
+          <Text style={styles.title}>Connected accounts</Text>
+          <Text style={styles.subtitle}>Connect or disconnect channels and choose where to publish</Text>
         </View>
-        {accounts.length === 0 ? (
+        <View style={styles.connectActions}>
           <Pressable
             accessibilityRole="button"
-            disabled={connecting || disabled}
-            onPress={onConnectDemo}
+            disabled={youtubeConnecting || disabled}
+            onPress={onConnectYoutube}
             style={styles.demoButton}
           >
-            {connecting ? (
+            {youtubeConnecting ? (
               <ActivityIndicator size="small" color={palette.charcoal} />
             ) : (
               <>
-                <Plus color={palette.charcoal} size={15} />
-                <Text style={styles.demoText}>Demo accounts</Text>
+                <Video color={palette.charcoal} size={15} />
+                <Text style={styles.demoText}>Connect YouTube</Text>
               </>
             )}
           </Pressable>
-        ) : null}
+          {accounts.length === 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={connecting || disabled}
+              onPress={onConnectDemo}
+              style={styles.demoButton}
+            >
+              {connecting ? (
+                <ActivityIndicator size="small" color={palette.charcoal} />
+              ) : (
+                <>
+                  <Plus color={palette.charcoal} size={15} />
+                  <Text style={styles.demoText}>Demo accounts</Text>
+                </>
+              )}
+            </Pressable>
+          ) : null}
+        </View>
       </View>
       {accounts.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>No accounts connected yet</Text>
           <Text style={styles.emptyCopy}>
-            Add development demo accounts to preview platform-specific content.
+            Connect your YouTube channel or add development demo accounts.
           </Text>
         </View>
       ) : (
@@ -63,32 +93,43 @@ export function PlatformAccounts({
           {accounts.map((account) => {
             const selected = selectedIds.includes(account.id);
             return (
-              <Pressable
+              <View
                 key={account.id}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
-                disabled={disabled}
-                onPress={() => onToggle(account.id)}
-                style={({ pressed }) => [
-                  styles.accountRow,
-                  selected && styles.accountSelected,
-                  pressed && styles.pressed,
-                ]}
+                style={[styles.accountRow, selected && styles.accountSelected]}
               >
-                <View style={styles.platformIcon}>
-                  <PlatformIcon platform={account.platform} />
-                </View>
-                <View style={styles.accountText}>
-                  <Text style={styles.accountName}>{account.display_name}</Text>
-                  <Text style={styles.accountHandle}>
-                    {account.platform[0].toUpperCase() + account.platform.slice(1)} · {account.handle}
-                    {account.is_mock ? " · Demo" : ""}
-                  </Text>
-                </View>
-                <View style={[styles.checkbox, selected && styles.checkboxSelected]}>
-                  {selected ? <Check color={palette.surface} size={14} /> : null}
-                </View>
-              </Pressable>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
+                  disabled={disabled}
+                  onPress={() => onToggle(account.id)}
+                  style={({ pressed }) => [styles.accountMain, pressed && styles.pressed]}
+                >
+                  <View style={styles.platformIcon}>
+                    <PlatformIcon platform={account.platform} />
+                  </View>
+                  <View style={styles.accountText}>
+                    <Text style={styles.accountName}>{account.display_name}</Text>
+                    <Text style={styles.accountHandle}>
+                      {account.platform[0].toUpperCase() + account.platform.slice(1)} · {account.handle}
+                      {account.platform === "youtube" ? " · Connected" : account.is_mock ? " · Demo" : ""}
+                    </Text>
+                  </View>
+                  <View style={[styles.checkbox, selected && styles.checkboxSelected]}>
+                    {selected ? <Check color={palette.surface} size={14} /> : null}
+                  </View>
+                </Pressable>
+                {account.platform === "youtube" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Disconnect ${account.display_name}`}
+                    disabled={disabled}
+                    onPress={() => onDisconnectYoutube(account.id)}
+                    style={styles.disconnectButton}
+                  >
+                    <Text style={styles.disconnectText}>Disconnect</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             );
           })}
         </View>
@@ -105,6 +146,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
+  connectActions: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { color: palette.text, fontSize: 18, fontWeight: "700" },
   subtitle: { marginTop: 4, color: palette.secondaryText, fontSize: 12 },
   demoButton: {
@@ -117,6 +159,13 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
   },
   demoText: { color: palette.text, fontSize: 11, fontWeight: "600" },
+  disconnectButton: {
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+    borderRadius: 9,
+    backgroundColor: "#F8EDEC",
+  },
+  disconnectText: { color: "#8E3F39", fontSize: 9, fontWeight: "600" },
   empty: {
     padding: 17,
     borderRadius: 18,
@@ -130,12 +179,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: 8,
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: 17,
     backgroundColor: palette.surface,
   },
+  accountMain: { flex: 1, minHeight: 64, flexDirection: "row", alignItems: "center", gap: 11 },
   accountSelected: { borderColor: palette.charcoal, backgroundColor: "#FAFAFA" },
   platformIcon: {
     width: 37,

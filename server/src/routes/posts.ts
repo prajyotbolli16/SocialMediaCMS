@@ -36,7 +36,7 @@ postsRouter.get("/", async (request, response, next) => {
     let query = supabase
       .from("posts")
       .select(
-        "id, user_id, caption, hashtags, status, scheduled_at_utc, platform_settings, created_at, updated_at, post_media(position, media(id, secure_url, resource_type, format, bytes, width, height, duration_seconds)), post_targets(status, social_account_id, social_accounts(id, platform, account_id, handle, display_name, is_mock))",
+        "id, user_id, caption, hashtags, status, scheduled_at_utc, platform_settings, created_at, updated_at, post_media(position, media(id, secure_url, resource_type, format, bytes, width, height, duration_seconds)), post_targets(status, social_account_id, upload_status, upload_progress, video_url, scheduled_publication_at, error_message, social_accounts(id, platform, account_id, handle, display_name, is_mock))",
       )
       .eq("user_id", user.id)
       .order("updated_at", { ascending: false })
