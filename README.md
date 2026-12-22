@@ -5,7 +5,7 @@ AI-powered social media content management system for Android and iOS, built wit
 ## Overview
 
 Social Media CMS gives content creators one mobile workspace for drafting posts, generating captions and hashtags, uploading media, selecting social accounts, publishing or scheduling content, and reviewing results.
-okokko
+
 The core flow is:
 
 1. Register or sign in.
@@ -34,6 +34,25 @@ The core flow is:
 - Real social OAuth, a publishing worker, and delivery/retry handling are not included.
 
 Real OAuth publishing is added later, one platform at a time, after confirming the platform's current developer policies and permissions.
+
+## Current development status
+
+**Estimated completion: about 55% of the full scope in the project guide.** This is a qualitative estimate of implemented feature scope, not a release-readiness score. The Expo app, authenticated API and core post-creation flow are implemented, but publishing, background delivery, notifications, complete history/analytics, live-service verification and release deployment remain.
+
+| Guide phase / feature | Current status |
+| --- | --- |
+| Foundation | Expo Router app, Express API, environment configuration and health endpoint are implemented and run locally. Supabase project setup and live Auth/database verification still depend on project configuration. |
+| Core build | Registration/login, Supabase session handling, profile details, post composer, manual draft CRUD, AI endpoints, Cloudinary signed-upload flow, demo accounts, and a Posts view for drafts and scheduled posts are implemented. External AI/Cloudinary/Supabase flows still need end-to-end validation with configured services. |
+| Supabase data model | PostgreSQL migration, foreign keys, indexes, RLS policies and post/media operations are authored. The migration must still be applied to the target Supabase project, and cross-user RLS behavior must be tested there. |
+| Publishing flow | Incomplete. Publish Now currently returns `PUBLISHING_UNAVAILABLE`; there is no mock publishing connector or per-account delivery result yet. |
+| Scheduling and notifications | Scheduled UTC times can be saved and listed. There is no BullMQ/Redis worker, automatic delivery, schedule cancellation flow, in-app notification API or Expo push delivery. |
+| History and analytics | The Posts screen lists drafts and scheduled posts. Published/failed history, per-platform outcomes and live analytics are not implemented; dashboard activity and post examples are preview content. |
+| QA and release | Mobile typecheck and web export, server typecheck/build, and five server tests have passed. Live RLS/ownership, provider, Cloudinary, device/network recovery and full end-to-end tests remain. Production deployment, monitoring/backups and installable EAS builds are not complete. |
+| Real social integrations | OAuth and real platform publishing are intentionally deferred, as allowed by the guide. |
+
+The guide specifies automatic draft saving. The current Create module intentionally uses **manual Save draft** instead, per the product requirement; unsaved edits are not persisted until Save draft or Schedule is used.
+
+**Next milestone:** apply the migration to the configured Supabase project and complete authenticated end-to-end tests for registration, draft create/edit/delete, Cloudinary upload and AI generation. Then implement the mock publishing/status flow and a durable scheduler before claiming end-to-end publishing support.
 
 ## Technology stack
 
@@ -77,6 +96,8 @@ social-media-cms/
       components/
       features/create/      # Composer, media, preview and API services
       features/dashboard/
+      features/posts/       # Draft and scheduled-post lists
+      features/profile/     # Signed-in user details
       hooks/
       services/api.ts
       store/
@@ -103,9 +124,9 @@ social-media-cms/
 
 Mobile and server code share one monorepository for coordinated team development.
 
-## Data model
+## Supabase data model
 
-The migration creates `posts`, `media`, `post_media`, `social_accounts` and `post_targets` because no existing SQL schema was present in the repository. Post and media rows reference `auth.users`; relation rows carry `user_id` and have composite foreign keys to prevent cross-user associations. Every table has Row Level Security policies. `save_post` atomically persists draft fields, ordered media associations and selected account targets. `media.deleting` is an internal reservation flag that prevents a media item from being attached while Cloudinary cleanup is in progress.
+Supabase PostgreSQL is the application's relational database. Apply `supabase/migrations/20261220120000_create_module.sql` to create the `posts`, `media`, `post_media`, `social_accounts` and `post_targets` tables. Post and media rows reference Supabase Auth's `auth.users`; relation rows carry `user_id` and use composite foreign keys to prevent cross-user associations. Row Level Security is enabled on user-owned tables. The `save_post` function atomically persists draft fields, ordered media associations and selected account targets. `media.deleting` is an internal reservation flag that prevents a media item from being attached while Cloudinary cleanup is in progress.
 
 `posts.status` supports `draft`, `scheduled`, `publishing`, `published`, `partial`, `failed` and `cancelled`. The app currently creates drafts and stores scheduled posts; the status values for delivery are reserved for a future worker.
 
@@ -161,7 +182,7 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Apply `supabase/migrations/20261220120000_create_module.sql` to the Supabase project using its SQL editor or migration tooling before using post/media endpoints. Configure Supabase Auth email sign-up and the app's redirect/auth policies in the Supabase dashboard.
+Apply `supabase/migrations/20261220120000_create_module.sql` to your Supabase project using its SQL editor or migration tooling before using post/media endpoints. Configure Supabase Auth email sign-up and the app's redirect/auth policies in the Supabase dashboard. Set the project URL and anon key in `mobile/.env`; set the project URL, anon key and service-role key in `server/.env`. The service-role key must remain server-side.
 
 In Cloudinary, create two **signed** upload presets and configure their names as `CLOUDINARY_IMAGE_UPLOAD_PRESET` and `CLOUDINARY_VIDEO_UPLOAD_PRESET`. Restrict image preset formats to JPEG/PNG/WebP with a 20 MB maximum; restrict video preset formats to MP4/MOV/WebM with a 200 MB maximum. Do not enable unsigned uploads. The signed preset is part of the server-generated upload signature.
 
@@ -201,6 +222,6 @@ Ownership is shared: members review one another's work and understand the end-to
 
 ## Testing checklist
 
-Run `npm run typecheck`, `npm test` and `npm run build` in `server/`; run `npm run typecheck` and `npm run export:web` in `mobile/`. The backend unit tests cover authentication rejection and upload validation/signature checks. End-to-end tests for ownership, manual draft saving, Supabase RLS, real Cloudinary uploads and configured AI providers require project credentials and are not run by the local unit suite.
+Run `npm run typecheck`, `npm test` and `npm run build` in `server/`; run `npm run typecheck` and `npm run export:web` in `mobile/`. The current five backend unit tests cover authentication rejection and upload validation/signature checks. End-to-end tests for ownership, manual draft saving, Supabase RLS, real Cloudinary uploads and configured AI providers require project credentials and are not run by the local unit suite.
 
 Before real platform publishing, review the selected platform's current official API, content rules, scopes, app review process, quotas and commercial terms.
