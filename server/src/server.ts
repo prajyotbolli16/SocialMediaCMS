@@ -5,8 +5,8 @@ import { assertRuntimeConfig, config } from "./config/env.js";
 
 assertRuntimeConfig();
 
-const server = createApp().listen(config.port, () => {
-  console.log(`Social Media CMS API listening on port ${config.port}.`);
+const server = createApp().listen(config.port, "0.0.0.0", () => {
+  console.log(`Social Media CMS API listening on 0.0.0.0:${config.port}.`);
 });
 
 function shutdown(signal: string) {

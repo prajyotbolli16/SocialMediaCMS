@@ -143,9 +143,13 @@ cd mobile
 npm ci
 Copy-Item .env.example .env
 # Fill EXPO_PUBLIC_API_URL, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.
-# Use your computer's LAN address for EXPO_PUBLIC_API_URL on a physical device.
+# For a physical device, use your computer's current LAN IPv4 address (find it with `ipconfig`), for example `http://192.168.1.26:4000`.
+# For the Android Studio emulator, use `http://10.0.2.2:4000`; for the iOS simulator, `http://localhost:4000` usually works.
+# Put the URL in mobile/.env and restart Expo after changing it.
 npm start
 ```
+
+The API listens on all IPv4 interfaces so a device on the same Wi-Fi can reach it. If a physical device still cannot connect, check that it is on the same Wi-Fi and that Windows Firewall permits Node.js on that network.
 
 In another terminal:
 
