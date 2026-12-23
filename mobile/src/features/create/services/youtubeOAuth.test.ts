@@ -4,27 +4,64 @@ import {
   awaitYoutubeOAuthSession,
   createYoutubeOAuthCallbackGate,
   createYoutubeOAuthRedirectUri,
+  isYoutubeOAuthExpoGo,
   parseYoutubeOAuthCallback,
 } from "./youtubeOAuth";
 
+describe("YouTube OAuth runtime detection", () => {
+  it("recognizes Expo Go config when ownership is null and execution is reported as bare", () => {
+    expect(
+      isYoutubeOAuthExpoGo({
+        appOwnership: null,
+        executionEnvironment: "bare",
+        expoGoConfig: {
+          developer: {
+            projectRoot: "mobile",
+            tool: "expo-cli",
+          },
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("recognizes Expo Go ownership and developer markers", () => {
+    expect(isYoutubeOAuthExpoGo({ appOwnership: "expo" })).toBe(true);
+    expect(isYoutubeOAuthExpoGo({ expoVersion: "58.0.0" })).toBe(true);
+    expect(isYoutubeOAuthExpoGo({ expoGoConfig: { developer: true } })).toBe(true);
+  });
+
+  it("does not mistake an installed app for Expo Go", () => {
+    expect(
+      isYoutubeOAuthExpoGo({
+        appOwnership: null,
+        expoVersion: null,
+        executionEnvironment: "bare",
+        expoGoConfig: null,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("YouTube OAuth redirect URI selection", () => {
-  const expoGoUri = "exp://192.168.1.23:8081/--/create";
+  const expoGoInitialUrl = "exp://192.168.1.26:8081";
+  const expoGoUri = "exp://192.168.1.26:8081/--/create";
   const customSchemeUri = "socialmediacms://create";
 
-  it("uses the current Expo Go host and exp scheme", () => {
-    const createUrl = vi.fn((path: string, options?: { scheme?: string }) =>
-      options?.scheme === "exp" ? expoGoUri : customSchemeUri,
-    );
+  it("uses the current Expo Go host and route without falling back to the app scheme", () => {
+    const redirectUri = createYoutubeOAuthRedirectUri(true, customSchemeUri, expoGoInitialUrl);
 
-    expect(createYoutubeOAuthRedirectUri(true, customSchemeUri, createUrl)).toBe(expoGoUri);
-    expect(createUrl).toHaveBeenCalledWith("create", { scheme: "exp" });
+    expect(redirectUri).toBe(expoGoUri);
+    expect(redirectUri).not.toBe("exp://create");
   });
 
   it("uses the registered custom scheme in an installed build", () => {
-    const createUrl = vi.fn(() => customSchemeUri);
+    expect(createYoutubeOAuthRedirectUri(false, customSchemeUri, null)).toBe(customSchemeUri);
+  });
 
-    expect(createYoutubeOAuthRedirectUri(false, customSchemeUri, createUrl)).toBe(customSchemeUri);
-    expect(createUrl).not.toHaveBeenCalled();
+  it("does not fall back to the installed scheme when Expo Go has no initial host URL", () => {
+    expect(() =>
+      createYoutubeOAuthRedirectUri(true, customSchemeUri, null),
+    ).toThrow("The Expo Go development URL is unavailable.");
   });
 });
 

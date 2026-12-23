@@ -27,7 +27,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Constants, { AppOwnership } from "expo-constants";
+import Constants from "expo-constants";
 import { File } from "expo-file-system";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
@@ -67,6 +67,7 @@ import {
   awaitYoutubeOAuthSession,
   createYoutubeOAuthCallbackGate,
   createYoutubeOAuthRedirectUri,
+  isYoutubeOAuthExpoGo,
 } from "../services/youtubeOAuth";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -355,12 +356,19 @@ export default function CreateScreen() {
   );
 
   useEffect(() => {
-    const subscription = Linking.addEventListener("url", ({ url }) => handleYoutubeCallback(url));
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      console.log("OAUTH INCOMING LINKING URL:", url);
+      handleYoutubeCallback(url);
+    });
     void Linking.getInitialURL()
       .then((url) => {
+        console.log("OAUTH INITIAL URL:", url);
         if (url) handleYoutubeCallback(url);
       })
-      .catch(() => setLoadError("The YouTube connection result could not be opened."));
+      .catch((error: unknown) => {
+        console.warn("OAUTH INITIAL URL ERROR:", error);
+        setLoadError("The YouTube connection result could not be opened.");
+      });
     return () => subscription.remove();
   }, [handleYoutubeCallback]);
 
@@ -372,6 +380,14 @@ export default function CreateScreen() {
       }
       if (!appWasInactiveRef.current) return;
       appWasInactiveRef.current = false;
+      void Linking.getInitialURL()
+        .then((url) => {
+          console.log("OAUTH RESUME INITIAL URL:", url);
+          if (url) handleYoutubeCallback(url);
+        })
+        .catch((error: unknown) => {
+          console.warn("OAUTH RESUME INITIAL URL ERROR:", error);
+        });
       if (!youtubeOAuthActiveRef.current) return;
       void refreshAccounts().catch((error: unknown) => {
         if (mountedRef.current) {
@@ -380,7 +396,7 @@ export default function CreateScreen() {
       });
     });
     return () => subscription.remove();
-  }, [refreshAccounts]);
+  }, [handleYoutubeCallback, refreshAccounts]);
 
   const currentPayload = useCallback(
     () => buildPayload(caption, hashtags, media, selectedAccountIds),
@@ -658,24 +674,44 @@ export default function CreateScreen() {
     youtubeCallbackGate.reset();
     youtubeOAuthActiveRef.current = true;
     try {
-      const defaultRedirectUri = Linking.createURL("create");
+      const isExpoGo = isYoutubeOAuthExpoGo({
+        appOwnership: Constants.appOwnership,
+        expoVersion: Constants.expoVersion,
+        expoGoConfig: Constants.expoGoConfig,
+      });
+      const expoGoInitialUrl = isExpoGo ? await Linking.getInitialURL() : null;
+      const defaultRedirectUri = isExpoGo ? null : Linking.createURL("create");
       const redirectUri = createYoutubeOAuthRedirectUri(
-        Constants.appOwnership === AppOwnership.Expo ||
-          Constants.expoGoConfig?.developer === true,
+        isExpoGo,
         defaultRedirectUri,
-        Linking.createURL,
+        expoGoInitialUrl,
       );
-      console.log("OAUTH REDIRECT URI:", redirectUri);
-      console.log("OAUTH LINKING DEFAULT URI:", defaultRedirectUri);
-      console.log(
-        "OAUTH APP CONTEXT:",
-        Constants.appOwnership ?? Constants.executionEnvironment,
-      );
+      console.log("OAUTH RUNTIME:", {
+        platform: NativePlatform.OS,
+        appOwnership: Constants.appOwnership,
+        executionEnvironment: Constants.executionEnvironment,
+        expoVersion: Constants.expoVersion,
+        expoGoConfigPresent: Constants.expoGoConfig !== null,
+        expoGoDeveloper: Constants.expoGoConfig?.developer,
+        isExpoGo,
+      });
+      console.log("OAUTH REDIRECT SELECTION:", {
+        branch: isExpoGo ? "expo-go" : "installed-native",
+        reason: isExpoGo
+          ? "Expo Go runtime marker detected; callback uses the current development host"
+          : "No Expo Go runtime marker; callback uses Linking.createURL and the app scheme",
+      });
+      console.log("OAUTH EFFECTIVE REDIRECT URI:", redirectUri);
+      console.log("OAUTH EXPO GO INITIAL URL:", expoGoInitialUrl);
       const authorizationUrl = await requestYoutubeAuthorization(redirectUri);
       const outcome = await awaitYoutubeOAuthSession(
         authorizationUrl,
         redirectUri,
-        WebBrowser.openAuthSessionAsync,
+        async (url, returnUrl) => {
+          const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
+          console.log("OAUTH BROWSER AUTH RESULT TYPE:", result.type);
+          return result;
+        },
         handleYoutubeCallback,
       );
       if (outcome === "cancelled" && !youtubeCallbackGate.isHandled()) {

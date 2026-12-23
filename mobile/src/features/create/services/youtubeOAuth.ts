@@ -1,11 +1,16 @@
 export type YoutubeOAuthCallbackResult = "connected" | "error";
 
-type CreateUrl = (path: string, options?: { scheme?: string }) => string;
 type AuthSessionResult = { type: string; url?: string };
 type OpenAuthSession = (
   authorizationUrl: string,
   redirectUri: string,
 ) => Promise<AuthSessionResult>;
+type YoutubeOAuthRuntime = {
+  appOwnership?: string | null;
+  expoVersion?: string | null;
+  executionEnvironment?: string;
+  expoGoConfig?: { developer?: unknown } | null;
+};
 
 export type YoutubeOAuthSessionOutcome =
   | "callback"
@@ -19,14 +24,42 @@ export type YoutubeOAuthCallbackGate = {
   reset: () => void;
 };
 
+export function isYoutubeOAuthExpoGo(runtime: YoutubeOAuthRuntime) {
+  return (
+    runtime.appOwnership === "expo" ||
+    runtime.expoVersion != null ||
+    runtime.expoGoConfig?.developer != null
+  );
+}
+
 export function createYoutubeOAuthRedirectUri(
   isExpoGo: boolean,
-  defaultRedirectUri: string,
-  createUrl: CreateUrl,
+  defaultRedirectUri: string | null,
+  expoGoInitialUrl: string | null,
 ) {
-  return isExpoGo
-    ? createUrl("create", { scheme: "exp" })
-    : defaultRedirectUri;
+  if (!isExpoGo) {
+    if (!defaultRedirectUri) {
+      throw new Error("The installed app redirect URI could not be created.");
+    }
+    return defaultRedirectUri;
+  }
+
+  if (!expoGoInitialUrl) {
+    throw new Error("The Expo Go development URL is unavailable.");
+  }
+
+  let developmentUrl: URL;
+  try {
+    developmentUrl = new URL(expoGoInitialUrl);
+  } catch {
+    throw new Error("The Expo Go initial URL is invalid.");
+  }
+
+  if (!["exp:", "exps:"].includes(developmentUrl.protocol) || !developmentUrl.host) {
+    throw new Error("The Expo Go initial URL does not contain a development host.");
+  }
+
+  return new URL("/--/create", developmentUrl).toString();
 }
 
 export function parseYoutubeOAuthCallback(url: string): YoutubeOAuthCallbackResult | null {
